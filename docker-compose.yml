@@ -1,0 +1,93 @@
+version: '3.8'
+
+services:
+  # Backend API Service
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: memorybot-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - PROJECT_NAME=MemoryBot AI
+      - API_V1_STR=/api/v1
+      - SECRET_KEY=${SECRET_KEY:-your-super-secret-key-change-in-production}
+      - ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=30
+      - REFRESH_TOKEN_EXPIRE_DAYS=7
+      - DATABASE_URL=sqlite+aiosqlite:///./memorybot.db
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
+      - USE_CHROMA_SERVER=true
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=${OPENAI_MODEL:-gpt-4}
+      - OPENAI_EMBEDDING_MODEL=${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      - OPENAI_MAX_TOKENS=2000
+      - OPENAI_TEMPERATURE=0.7
+      - SHORT_TERM_MEMORY_SIZE=10
+      - LONG_TERM_MEMORY_TOP_K=5
+      - MEMORY_RELEVANCE_THRESHOLD=0.7
+      - BACKEND_CORS_ORIGINS=http://localhost:3000,http://localhost:80,http://frontend
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+    volumes:
+      - backend_data:/app/data
+      - ./backend:/app
+    depends_on:
+      chromadb:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - memorybot-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Frontend React Application
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: memorybot-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+    networks:
+      - memorybot-network
+
+  # ChromaDB Vector Database
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: memorybot-chromadb
+    ports:
+      - "8001:8000"
+    volumes:
+      - chroma_data:/chroma/chroma
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    restart: unless-stopped
+    networks:
+      - memorybot-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/heartbeat"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+volumes:
+  backend_data:
+    driver: local
+  chroma_data:
+    driver: local
+
+networks:
+  memorybot-network:
+    driver: bridge
